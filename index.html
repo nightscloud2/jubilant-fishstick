@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voxel Terrain Explorer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: monospace;
+        }
+        #info {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            color: #ffffff;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 10px 15px;
+            border-radius: 6px;
+            pointer-events: none;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <strong>Voxel Terrain Prototype</strong><br>
+        Controls: Click & Drag to Look | WASD to Move<br>
+        Space to Move Up | Shift to Move Down
+    </div>
+
+    <!-- Load Three.js and PointerLockControls via CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/PointerLockControls.js"></script>
+
+    <script>
+        // --- 1. SETUP SCENE, CAMERA, & RENDERER ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb); // Sky blue
+        scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 20, 30);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // --- 2. LIGHTING ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        sunLight.position.set(50, 100, 50);
+        sunLight.castShadow = true;
+        scene.add(sunLight);
+
+        // --- 3. CONTROLS ---
+        const controls = new THREE.PointerLockControls(camera, document.body);
+        document.body.addEventListener('click', () => {
+            controls.lock();
+        });
+
+        const moveState = { forward: false, backward: false, left: false, right: false, up: false, down: false };
+        
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'KeyW') moveState.forward = true;
+            if (e.code === 'KeyS') moveState.backward = true;
+            if (e.code === 'KeyA') moveState.left = true;
+            if (e.code === 'KeyD') moveState.right = true;
+            if (e.code === 'Space') moveState.up = true;
+            if (e.code === 'ShiftLeft') moveState.down = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'KeyW') moveState.forward = false;
+            if (e.code === 'KeyS') moveState.backward = false;
+            if (e.code === 'KeyA') moveState.left = false;
+            if (e.code === 'KeyD') moveState.right = false;
+            if (e.code === 'Space') moveState.up = false;
+            if (e.code === 'ShiftLeft') moveState.down = false;
+        });
+
+        // --- 4. SIMPLE PROCEDURAL VOXEL GENERATION ---
+        const CHUNK_SIZE = 16;
+        const worldChunks = new Map();
+        
+        // Shared box geometry and materials for performance optimization (Instanced mesh concept)
+        const geometry = new THREE.BoxGeometry(1, 1, 1);
+        
+        // Color palette based on height
+        const materials = {
+            grass: new THREE.MeshLambertMaterial({ color: 0x55aa55 }),
+            dirt: new THREE.MeshLambertMaterial({ color: 0x8b5a2b }),
+            stone: new THREE.MeshLambertMaterial({ color: 0x777777 })
+        };
+
+        function getTerrainHeight(x, z) {
+            // Simple pseudo-random height generator using sine waves
+            return Math.floor(Math.sin(x * 0.1) * Math.cos(z * 0.1) * 6) + 4;
+        }
+
+        function createChunk(chunkX, chunkZ) {
+            const group = new THREE.Group();
+            const matrix = new THREE.Matrix4();
+            
+            // For simplicity in a single script, we use InstancedMesh or simple grouped boxes
+            // Here we group blocks by material type for a clean balance of code size and performance
+            
+            const positions = [];
+
+            for (let x = 0; x < CHUNK_SIZE; x++) {
+                for (let z = 0; z < CHUNK_SIZE; z++) {
+                    const worldX = chunkX * CHUNK_SIZE + x;
+                    const worldZ = chunkZ * CHUNK_SIZE + z;
+                    const height = getTerrainHeight(worldX, worldZ);
+
+                    for (let y = 0; y <= height; y++) {
+                        const mesh = new THREE.Mesh(geometry, y === height ? materials.grass : (y > height - 2 ? materials.dirt : materials.stone));
+                        mesh.position.set(worldX, y, worldZ);
+                        mesh.updateMatrix();
+                        mesh.matrixAutoUpdate = false; // Optimize static matrices
+                        group.add(mesh);
+                    }
+                }
+            }
+
+            scene.add(group);
+            return group;
+        }
+
+        // Generate a small 3x3 grid of chunks around the origin
+        const renderDistance = 2;
+        for (let x = -renderDistance; x <= renderDistance; x++) {
+            for (let z = -renderDistance; z <= renderDistance; z++) {
+                worldChunks.set(`${x},${z}`, createChunk(x, z));
+            }
+        }
+
+        // --- 5. GAME LOOP ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            const speed = 15 * delta;
+
+            if (controls.isLocked) {
+                if (moveState.forward) controls.moveForward(speed);
+                if (moveState.backward) controls.moveForward(-speed);
+                if (moveState.left) controls.moveRight(-speed);
+                if (moveState.right) controls.moveRight(speed);
+                if (moveState.up) camera.position.y += speed;
+                if (moveState.down) camera.position.y -= speed;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Handle window resizing
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
