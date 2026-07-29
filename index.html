@@ -2,164 +2,189 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Voxel Terrain Explorer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Probable-Journey: Spherical Voxel Test</title>
     <style>
-        body {
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-            background-color: #1a1a1a;
-            font-family: monospace;
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; touch-action: none; }
+        #ui {
+            position: absolute; top: 10px; left: 10px; color: #00ffcc; 
+            font-family: monospace; text-shadow: 1px 1px 2px #000; pointer-events: none;
+            z-index: 10; font-size: 14px; background: rgba(0,0,0,0.5); padding: 8px; border-radius: 4px;
         }
-        #info {
-            position: absolute;
-            top: 15px;
-            left: 15px;
-            color: #ffffff;
-            background: rgba(0, 0, 0, 0.6);
-            padding: 10px 15px;
-            border-radius: 6px;
-            pointer-events: none;
-            font-size: 14px;
-            line-height: 1.4;
+        /* Visual split for touch zones */
+        #touch-zones {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            display: flex; z-index: 1;
         }
+        .zone { flex: 1; height: 100%; }
     </style>
+    <!-- Use Import Maps for modern Three.js CDN loading -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
 </head>
 <body>
-
-    <div id="info">
-        <strong>Voxel Terrain Prototype</strong><br>
-        Controls: Click & Drag to Look | WASD to Move<br>
-        Space to Move Up | Shift to Move Down
+    <div id="ui">
+        Probable-Journey v0.0.6 (Voxel Test)<br>
+        Left Screen: Move | Right Screen: Look
+    </div>
+    
+    <div id="touch-zones">
+        <div class="zone" id="zone-move"></div>
+        <div class="zone" id="zone-look"></div>
     </div>
 
-    <!-- Load Three.js and PointerLockControls via CDN -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/PointerLockControls.js"></script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 
-    <script>
-        // --- 1. SETUP SCENE, CAMERA, & RENDERER ---
+        // --- 1. CORE SETUP ---
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x87ceeb); // Sky blue
-        scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
-
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.set(0, 20, 30);
+        scene.background = new THREE.Color(0x111122);
+        
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 18, 25); // Start slightly above the sphere
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        renderer.shadowMap.enabled = true;
         document.body.appendChild(renderer.domElement);
 
         // --- 2. LIGHTING ---
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
+        scene.add(new THREE.AmbientLight(0x404040, 2.0));
+        const light = new THREE.DirectionalLight(0xffffff, 2.5);
+        light.position.set(10, 20, 10);
+        scene.add(light);
 
-        const sunLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        sunLight.position.set(50, 100, 50);
-        sunLight.castShadow = true;
-        scene.add(sunLight);
-
-        // --- 3. CONTROLS ---
-        const controls = new THREE.PointerLockControls(camera, document.body);
-        document.body.addEventListener('click', () => {
-            controls.lock();
+        // --- 3. SPHERICAL MARCHING CUBES ---
+        const resolution = 40; 
+        const material = new THREE.MeshStandardMaterial({ 
+            color: 0x22aa55, 
+            roughness: 0.8, 
+            metalness: 0.1,
+            wireframe: false 
         });
 
-        const moveState = { forward: false, backward: false, left: false, right: false, up: false, down: false };
-        
-        window.addEventListener('keydown', (e) => {
-            if (e.code === 'KeyW') moveState.forward = true;
-            if (e.code === 'KeyS') moveState.backward = true;
-            if (e.code === 'KeyA') moveState.left = true;
-            if (e.code === 'KeyD') moveState.right = true;
-            if (e.code === 'Space') moveState.up = true;
-            if (e.code === 'ShiftLeft') moveState.down = true;
-        });
+        // Initialize Marching Cubes (Resolution, Material, enableUvs, enableColors, maxPolyCount)
+        const planet = new MarchingCubes(resolution, material, false, false, 100000);
+        planet.position.set(0, 0, 0);
+        // Scale scales the entire grid bounding box
+        planet.scale.set(20, 20, 20); 
+        planet.isolation = 0.5; // The density threshold for the surface
+        scene.add(planet);
 
-        window.addEventListener('keyup', (e) => {
-            if (e.code === 'KeyW') moveState.forward = false;
-            if (e.code === 'KeyS') moveState.backward = false;
-            if (e.code === 'KeyA') moveState.left = false;
-            if (e.code === 'KeyD') moveState.right = false;
-            if (e.code === 'Space') moveState.up = false;
-            if (e.code === 'ShiftLeft') moveState.down = false;
-        });
+        function generateDensityField() {
+            const center = resolution / 2;
+            const radius = resolution * 0.35; // Size of the planet inside the grid
 
-        // --- 4. SIMPLE PROCEDURAL VOXEL GENERATION ---
-        const CHUNK_SIZE = 16;
-        const worldChunks = new Map();
-        
-        // Shared box geometry and materials for performance optimization (Instanced mesh concept)
-        const geometry = new THREE.BoxGeometry(1, 1, 1);
-        
-        // Color palette based on height
-        const materials = {
-            grass: new THREE.MeshLambertMaterial({ color: 0x55aa55 }),
-            dirt: new THREE.MeshLambertMaterial({ color: 0x8b5a2b }),
-            stone: new THREE.MeshLambertMaterial({ color: 0x777777 })
-        };
+            let i = 0;
+            // Iterate through the 3D grid
+            for (let z = 0; z < resolution; z++) {
+                for (let y = 0; y < resolution; y++) {
+                    for (let x = 0; x < resolution; x++) {
+                        
+                        // Distance from current point to center
+                        const dx = x - center;
+                        const dy = y - center;
+                        const dz = z - center;
+                        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+                        
+                        // 3D Sine Wave Noise to make terrain uneven
+                        const noise = Math.sin(dx * 0.3) * Math.cos(dy * 0.3) * Math.sin(dz * 0.3) * 2.0;
 
-        function getTerrainHeight(x, z) {
-            // Simple pseudo-random height generator using sine waves
-            return Math.floor(Math.sin(x * 0.1) * Math.cos(z * 0.1) * 6) + 4;
-        }
-
-        function createChunk(chunkX, chunkZ) {
-            const group = new THREE.Group();
-            const matrix = new THREE.Matrix4();
-            
-            // For simplicity in a single script, we use InstancedMesh or simple grouped boxes
-            // Here we group blocks by material type for a clean balance of code size and performance
-            
-            const positions = [];
-
-            for (let x = 0; x < CHUNK_SIZE; x++) {
-                for (let z = 0; z < CHUNK_SIZE; z++) {
-                    const worldX = chunkX * CHUNK_SIZE + x;
-                    const worldZ = chunkZ * CHUNK_SIZE + z;
-                    const height = getTerrainHeight(worldX, worldZ);
-
-                    for (let y = 0; y <= height; y++) {
-                        const mesh = new THREE.Mesh(geometry, y === height ? materials.grass : (y > height - 2 ? materials.dirt : materials.stone));
-                        mesh.position.set(worldX, y, worldZ);
-                        mesh.updateMatrix();
-                        mesh.matrixAutoUpdate = false; // Optimize static matrices
-                        group.add(mesh);
+                        // Density calculation: 0.5 is surface. > 0.5 is solid. < 0.5 is air.
+                        const density = 0.5 + (radius - dist + noise) * 0.1;
+                        
+                        planet.field[i] = density;
+                        i++;
                     }
                 }
             }
-
-            scene.add(group);
-            return group;
+            planet.update(); // Generate the mesh from the field
         }
 
-        // Generate a small 3x3 grid of chunks around the origin
-        const renderDistance = 2;
-        for (let x = -renderDistance; x <= renderDistance; x++) {
-            for (let z = -renderDistance; z <= renderDistance; z++) {
-                worldChunks.set(`${x},${z}`, createChunk(x, z));
+        generateDensityField();
+
+        // --- 4. DUAL-ZONE TOUCH CONTROLS ---
+        let pitch = -0.3, yaw = 0;
+        const touches = {
+            move: { id: null, x: 0, y: 0, startX: 0, startY: 0 },
+            look: { id: null, lastX: 0, lastY: 0 }
+        };
+
+        window.addEventListener('touchstart', (e) => {
+            const halfWidth = window.innerWidth / 2;
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.clientX < halfWidth && touches.move.id === null) {
+                    // Left half: Move
+                    touches.move.id = t.identifier;
+                    touches.move.startX = t.clientX;
+                    touches.move.startY = t.clientY;
+                    touches.move.x = 0; touches.move.y = 0;
+                } else if (t.clientX >= halfWidth && touches.look.id === null) {
+                    // Right half: Look
+                    touches.look.id = t.identifier;
+                    touches.look.lastX = t.clientX;
+                    touches.look.lastY = t.clientY;
+                }
             }
-        }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === touches.move.id) {
+                    // Normalize joystick movement (-1.0 to 1.0)
+                    touches.move.x = (t.clientX - touches.move.startX) / 40;
+                    touches.move.y = (t.clientY - touches.move.startY) / 40;
+                    // Clamp values
+                    touches.move.x = Math.max(-1, Math.min(1, touches.move.x));
+                    touches.move.y = Math.max(-1, Math.min(1, touches.move.y));
+                } else if (t.identifier === touches.look.id) {
+                    // Calculate rotation deltas
+                    const dx = t.clientX - touches.look.lastX;
+                    const dy = t.clientY - touches.look.lastY;
+                    yaw -= dx * 0.005;
+                    pitch -= dy * 0.005;
+                    // Clamp looking up/down to prevent backflips
+                    pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch));
+                    touches.look.lastX = t.clientX;
+                    touches.look.lastY = t.clientY;
+                }
+            }
+        });
+
+        window.addEventListener('touchend', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === touches.move.id) touches.move.id = null;
+                if (t.identifier === touches.look.id) touches.look.id = null;
+            }
+        });
 
         // --- 5. GAME LOOP ---
         const clock = new THREE.Clock();
 
         function animate() {
             requestAnimationFrame(animate);
-
             const delta = clock.getDelta();
-            const speed = 15 * delta;
 
-            if (controls.isLocked) {
-                if (moveState.forward) controls.moveForward(speed);
-                if (moveState.backward) controls.moveForward(-speed);
-                if (moveState.left) controls.moveRight(-speed);
-                if (moveState.right) controls.moveRight(speed);
-                if (moveState.up) camera.position.y += speed;
-                if (moveState.down) camera.position.y -= speed;
+            // Apply Look Rotation
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+            // Apply Movement (Relative to yaw direction)
+            if (touches.move.id !== null) {
+                const speed = 15.0 * delta;
+                const moveZ = touches.move.y * speed; // Forward/Back
+                const moveX = touches.move.x * speed; // Strafe
+
+                camera.position.x += Math.sin(yaw) * moveZ + Math.cos(yaw) * moveX;
+                camera.position.z += Math.cos(yaw) * moveZ - Math.sin(yaw) * moveX;
             }
 
             renderer.render(scene, camera);
@@ -167,7 +192,6 @@
 
         animate();
 
-        // Handle window resizing
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
