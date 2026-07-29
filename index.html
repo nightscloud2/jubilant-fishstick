@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Probable-Journey: Voxel Terrain Debugger v0.01 </title>
+    <title>Probable-Journey: Voxel Terrain Debugger v0.02 </title>
     <style>
         body { margin: 0; padding: 0; overflow: hidden; background-color: #000; touch-action: none; font-family: monospace; }
         
@@ -75,25 +75,26 @@
 
         let toolMode = 'DIG'; // 'DIG' or 'ADD'
 
-        // UI Listeners
+        // UI Listeners (Use pointerdown for better mobile response)
         const btnDig = document.getElementById('btn-dig');
         const btnAdd = document.getElementById('btn-add');
         const btnTrigger = document.getElementById('btn-trigger');
         const hitStatus = document.getElementById('hit-status');
 
-        btnDig.addEventListener('click', () => {
+        btnDig.addEventListener('pointerdown', () => {
             toolMode = 'DIG';
             btnDig.classList.add('active');
             btnAdd.classList.remove('active');
         });
 
-        btnAdd.addEventListener('click', () => {
+        btnAdd.addEventListener('pointerdown', () => {
             toolMode = 'ADD';
             btnAdd.classList.add('active');
             btnDig.classList.remove('active');
         });
 
-        btnTrigger.addEventListener('click', () => {
+        btnTrigger.addEventListener('pointerdown', (e) => {
+            e.preventDefault(); // Stop mobile double-tap zoom
             triggerTerrainTool();
         });
 
@@ -177,11 +178,20 @@
         let lastHitPoint = null;
 
         function modifyTerrain(hitPoint, mode) {
+            // 1. Get hit point relative to planet center
             const localHit = hitPoint.clone().sub(planet.position);
-            localHit.divide(planet.scale).addScalar(0.5).multiplyScalar(resolution);
+            
+            // 2. Divide by scale to get into MarchingCubes local space [-1.0 to 1.0]
+            localHit.divide(planet.scale); 
+            
+            // 3. Map [-1.0 to 1.0] -> [0.0 to 1.0]
+            localHit.addScalar(1.0).multiplyScalar(0.5);
+            
+            // 4. Map [0.0 to 1.0] -> [0 to resolution - 1]
+            localHit.multiplyScalar(resolution - 1);
 
             const radius = 4;
-            const strength = 0.3 * (mode === 'DIG' ? -1 : 1);
+            const strength = 0.5 * (mode === 'DIG' ? -1 : 1); // Increased strength slightly
 
             const minX = Math.max(0, Math.floor(localHit.x - radius));
             const maxX = Math.min(resolution - 1, Math.ceil(localHit.x + radius));
@@ -202,6 +212,7 @@
 
                         if (dist <= radius) {
                             const index = x + y * resolution + z * resolution * resolution;
+                            // Falloff makes the center of the crater deeper than the edges
                             const falloff = (1.0 - dist / radius);
                             planet.field[index] += falloff * strength;
                             modified = true;
